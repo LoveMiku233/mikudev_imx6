@@ -3,6 +3,14 @@
 set -uo pipefail
 cd -- "$(dirname -- "$0")" || exit 1
 export PATH="/opt/arm-gnu-toolchain/bin:/usr/sbin:/sbin:$PATH"
+cyan= green= yellow= red= reset=
+if [[ -t 1 && ${TERM:-} != dumb && ! -v NO_COLOR ]]; then
+    cyan=$'\e[1;36m'
+    green=$'\e[1;32m'
+    yellow=$'\e[1;33m'
+    red=$'\e[1;31m'
+    reset=$'\e[0m'
+fi
 arm=/opt/arm-gnu-toolchain
 cc=$arm/bin/arm-none-linux-gnueabihf-gcc
 archive=arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-linux-gnueabihf.tar.xz
@@ -29,28 +37,33 @@ check_env() {
     df -h . | tail -1
     missing_packages
     if (( ${#missing[@]} )); then
-        echo "缺少构建软件包：${missing[*]}"
+        echo "${red}缺少构建软件包${reset}：${missing[*]}"
         rc=1
     else
-        echo "[通过] Ubuntu 编译依赖"
+        echo "$green[通过]$reset Ubuntu 编译依赖"
     fi
     if compiler_ok; then
-        echo "[通过] $("$cc" -dumpmachine) GCC $("$cc" -dumpfullversion) 编译链接"
+        echo "$green[通过]$reset $("$cc" -dumpmachine) GCC $("$cc" -dumpfullversion) 编译链接"
     else
-        echo "[缺失或异常] $cc"
+        echo "$red[缺失或异常]$reset $cc"
         rc=1
     fi
     for part in linux_mainline uboot-mainline buildroot; do
         if [[ -s third_party/$part/Makefile ]]; then
-            echo "[已就绪] third_party/$part"
+            echo "$green[已就绪]$reset third_party/$part"
         else
-            echo "[待下载] $part，执行 make sources"
+            echo "$yellow[待下载]$reset $part，执行 make sources"
         fi
     done
     for part in libelf-dev python3-dev; do
-        dpkg-query -W -f='${Status}' "$part" 2>/dev/null | grep -q "ok installed" || echo "[可选] $part（当前配置可跳过）"
+        dpkg-query -W -f='${Status}' "$part" 2>/dev/null | grep -q "ok installed" || echo "$yellow[可选]$reset $part（当前配置可跳过）"
     done
-    command -v uuu >/dev/null && echo "[已安装] UUU" || echo "[可选] USB 下载需安装 uuu"
+    command -v uuu >/dev/null && echo "$green[已安装]$reset UUU" || echo "$yellow[可选]$reset USB 下载需安装 uuu"
+    if command -v clangd >/dev/null || compgen -G "$HOME/.vscode-server/data/User/globalStorage/llvm-vs-code-extensions.vscode-clangd/install/*/*/bin/clangd" >/dev/null; then
+        echo "$green[已就绪]${reset} clangd"
+    else
+        echo "$yellow[可选]${reset} 请在 WSL 中安装 VS Code clangd 扩展或 clangd 软件包"
+    fi
     return "$rc"
 }
 
@@ -155,6 +168,16 @@ run_task() {
             [[ -f $driver/Makefile && $driver =~ ^drivers/[a-zA-Z0-9_./-]+$ && $driver != *..* ]] ||
                 { echo '请选择 drivers 下含 Makefile 的目录。'; return 1; }
             make module DRIVER="$driver" ;;
+        13|clangd) make clangd ;;
+        14|app)
+            local app=${2:-}
+            if [[ -z $app ]]; then
+                read -rp '应用目录（回车默认 apps/01_hello）：' app || return 1
+                app=${app:-apps/01_hello}
+            fi
+            [[ $app =~ ^apps/[a-zA-Z0-9_-]+$ && -d $app ]] ||
+                { echo '请选择 apps 下的应用目录。'; return 1; }
+            make app APP="$app" ;;
         *) echo '无效选项。'; return 2 ;;
     esac
 }
@@ -164,21 +187,26 @@ if (( $# )); then
     exit $?
 fi
 while true; do
-    cat <<'MENU'
+    cat <<MENU
 
-  mikudev  /  i.MX6ULL
-  ───────────────────────────────────────────
-   1  环境检测           2  安装缺失依赖与工具链
-   3  获取上游源码       4  Linux 内核与模块
-   5  设备树 DTB         6  U-Boot
-   7  Buildroot          8  完整编译并校验 IMG
-   9  校验已有镜像      10  检测 USB 设备
-  11  UUU 下载到 RAM    12  编译自己的驱动
-   0  退出
+  ${cyan}mikudev  /  i.MX6ULL${reset}
+  ──────────────────────────────────────────────
+  ${cyan}环境与源码${reset}
+   1  环境检测              2  安装依赖与工具链
+   3  获取上游源码
+  ${green}系统构建${reset}
+   4  Linux 内核与模块      5  设备树 DTB
+   6  U-Boot                7  Buildroot
+   8  完整编译并校验 IMG    9  校验已有镜像
+  ${yellow}设备下载${reset}
+  10  检测 USB 设备        11  UUU 下载到 RAM
+  ${cyan}开发与调试${reset}
+  12  编译内核驱动         13  更新 clangd 索引
+  14  编译用户态应用        0  退出
 MENU
-    read -rp '选择 > ' choice || break
+    read -rp "${cyan}选择 > ${reset}" choice || break
     [[ $choice == 0 ]] && break
     run_task "$choice"
     rc=$?
-    if (( rc )); then echo "操作未通过（$rc），请查看上面的提示。"; fi
+    if (( rc )); then echo "${red}操作未通过（$rc），请查看上面的提示。${reset}"; fi
 done
