@@ -10,6 +10,7 @@ root = Path.cwd()
 build = root / "out/linux"
 generator = root / "third_party/linux_mainline/scripts/clang-tools/gen_compile_commands.py"
 gcc = os.environ["CROSS_COMPILE"] + "gcc"
+sysroot = subprocess.check_output([gcc, "-print-sysroot"], text=True).strip()
 
 
 def kbuild(directory):
@@ -38,7 +39,7 @@ for folder in sorted((root / "drivers").glob("*/Makefile")):
 
 for src in sorted((root / "apps").glob("*/*.c")):
     commands.append(dict(directory=str(root), file=str(src),
-                         arguments=[gcc, *sys.argv[1:], "-c", str(src)]))
+                         arguments=[gcc, "--sysroot=" + sysroot, *sys.argv[1:], "-c", str(src)]))
 
 with tempfile.NamedTemporaryFile(mode="w", dir=root / "out", delete=False) as output:
     json.dump(commands, output, indent=2)

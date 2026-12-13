@@ -2,7 +2,8 @@
 # Run as a normal user. Only package and toolchain installation use sudo.
 set -uo pipefail
 cd -- "$(dirname -- "$0")" || exit 1
-export PATH="/opt/arm-gnu-toolchain/bin:/usr/sbin:/sbin:$PATH"
+export TOOLCHAIN="${TOOLCHAIN:-/opt/arm-gnu-toolchain}"
+export PATH="$TOOLCHAIN/bin:/usr/sbin:/sbin:$PATH"
 cyan= green= yellow= red= reset=
 if [[ -t 1 && ${TERM:-} != dumb && ! -v NO_COLOR ]]; then
     cyan=$'\e[1;36m'
@@ -11,7 +12,7 @@ if [[ -t 1 && ${TERM:-} != dumb && ! -v NO_COLOR ]]; then
     red=$'\e[1;31m'
     reset=$'\e[0m'
 fi
-arm=/opt/arm-gnu-toolchain
+arm=$TOOLCHAIN
 cc=$arm/bin/arm-none-linux-gnueabihf-gcc
 archive=arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-linux-gnueabihf.tar.xz
 packages=(build-essential git bc bison flex libssl-dev libncurses-dev
@@ -55,6 +56,7 @@ check_env() {
             echo "$yellow[待下载]$reset $part，执行 make sources"
         fi
     done
+    [[ -f third_party/wireless-regdb/regulatory.db ]] || echo "$yellow[待下载]${reset} wireless-regdb，执行 make sources"
     for part in libelf-dev python3-dev; do
         dpkg-query -W -f='${Status}' "$part" 2>/dev/null | grep -q "ok installed" || echo "$yellow[可选]$reset $part（当前配置可跳过）"
     done
@@ -88,7 +90,7 @@ install_env() (
             echo "$arm 已存在但检测失败，保留原目录，请检查编译器。"
             exit 1
         fi
-        file=$HOME/arm-dev/$archive
+        file=${ARM_ARCHIVE:-$PWD/$archive}
         if [[ ! -f $file ]]; then
             echo "请准备 Arm GNU 15.2.Rel1 官方压缩包 $archive"
             read -rp '本地压缩包绝对路径：' file

@@ -1,79 +1,215 @@
-# mikudev · i.MX6ULL 驱动学习环境
+# MikuDev for i.MX6ULL
 
-在 Ubuntu-22 的 ~/mikudev_imx6 下执行。当前基线为 imx-forge 的 Alpha / AES 板，尚未验证百问网 PRO 实板。先用备用 SD 卡试启动，保留原 eMMC。
+Build a Linux system for i.MX6ULL and develop kernel modules and user-space tests in the same tree. The default image uses Linux 7.2.9, U-Boot 2026.10, Buildroot 2026.02, BusyBox and devtmpfs.
 
-## 代码写在哪里
+**Board status:** The starting point is the imx-forge Alpha / AES board. The image has passed host-side checks. Boot on the 100ask i.MX6ULL PRO remains unverified. Check the board revision and DDR settings before trying a spare SD card. Keep the original eMMC intact.
 
-| 开发内容 | 编辑位置 | 编译命令 |
+## Quick start
+
+Run these commands in Bash from the repository root on x86-64 Ubuntu 22.04 or WSL 2. Use the Linux filesystem and a checkout path without spaces. Run builds as a regular user.
+
+~~~bash
+./mikudev.sh check
+./mikudev.sh install
+./mikudev.sh sources
+./mikudev.sh img
+~~~
+
+The installer prompts before installing packages. If Arm GNU 15.2.Rel1 is missing, supply the trusted x86-64 Linux archive for the arm-none-linux-gnueabihf target. Place it in the repository root, set ARM_ARCHIVE to its path or enter the path when prompted. The default installation directory is /opt/arm-gnu-toolchain. For an existing installation elsewhere, export TOOLCHAIN before running the commands.
+
+Run `./mikudev.sh` for the interactive menu. Set `NO_COLOR=1` for plain text.
+
+| Menu | Command | Action |
 | --- | --- | --- |
-| 内核驱动 | `drivers/01_hello/hello.c` 和同目录 Makefile | `make module DRIVER=drivers/01_hello` |
-| 用户态测试 | `apps/01_hello/main.c` | `make app APP=apps/01_hello` |
-| Linux 设备树 | `board/dts/imx6ull-aes.dts` 和同名 .dtsi | `make dts` |
-| 内核、根文件系统配置 | `configs/` | `make img` |
+| 1, 2, 3 | `check`, `install`, `sources` | Check the environment, install dependencies or fetch sources |
+| 4, 5, 6, 7 | `linux`, `dts`, `uboot`, `rootfs` | Build one component |
+| 8, 9 | `img`, `verify` | Build and verify, or verify the existing image |
+| 10, 11 | `detect`, `usb` | List USB devices or load U-Boot into RAM |
+| 12, 13, 14 | `module`, `clangd`, `app` | Build a module, update the compilation database or build an application |
+| 0 | | Exit |
 
-每个练习单独建一个目录。驱动目录下的 Makefile 写 `obj-m := hello.o`，文件名与 C 源文件对应。生成的 .ko 在驱动目录中。应用目录下的所有 .c 会一起链接，程序输出到 `out/apps/01_hello`。两个练习入口都只提供骨架，未自动装入镜像。
+## Manual build from a fresh checkout
 
-板级 U-Boot 补丁和 UUU 下载文件分别放在 board/uboot/ 和 board/usb/。scripts/ 存放构建辅助程序。third_party/ 是上游源码，out/ 是构建产物。
+The following steps reproduce the build without the menu. Run all blocks in the same Bash session. Skip the toolchain extraction if the compiler is already installed.
 
-## VS Code 与 clangd
+### 1. Install host packages
 
-在 WSL 终端执行 `cd ~/mikudev_imx6`，然后运行 `code .` 或使用 VS Code 的 WSL 窗口打开这个目录。确认左下角连接 Ubuntu-22，扩展 clangd 安装在 WSL 端。按提示安装 clangd 语言服务器，也可以使用 Ubuntu 的 clangd 包。项目设置只在本工作区关闭微软 C/C++ 的重复智能提示。
+~~~bash
+sudo apt-get update
+sudo apt-get install -y build-essential git make bc bison flex libssl-dev libelf-dev \
+  libncurses-dev python3 python3-dev python3-setuptools python3-pyelftools swig \
+  device-tree-compiler libgnutls28-dev rsync cpio unzip wget file patch gzip \
+  bzip2 xz-utils perl fakeroot kmod fdisk e2fsprogs gawk tar ca-certificates
+# Optional USB tools
+sudo apt-get install -y uuu usbutils
+~~~
 
-首次构建或新增源码后运行 `make clangd`（菜单 13）。scripts/compdb.py 根据内核和外部模块的 .cmd 文件生成根目录 compile_commands.json，并为 apps/ 提供交叉编译参数。尚未编译的驱动暂借内核编译参数，菜单 12 编译成功后自动更新为模块实际参数。需要时在 VS Code 中执行 clangd: Restart language server。
+### 2. Set up the cross compiler
 
-## 交互菜单
+Download [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 15.2.Rel1 and verify the archive against the vendor checksum. The commands below expect the archive in the current directory unless ARM_ARCHIVE is set.
 
-```sh
-cd ~/mikudev_imx6
-./mikudev.sh
-```
+~~~bash
+set -e
+export TOOLCHAIN="${TOOLCHAIN:-/opt/arm-gnu-toolchain}"
+archive="${ARM_ARCHIVE:-$PWD/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-linux-gnueabihf.tar.xz}"
+if [ ! -d "$TOOLCHAIN" ]; then
+    test -f "$archive"
+    sudo mkdir -p "$TOOLCHAIN"
+    sudo tar -xJf "$archive" --strip-components=1 --no-same-owner -C "$TOOLCHAIN"
+fi
+export ARCH=arm
+export CROSS_COMPILE="$TOOLCHAIN/bin/arm-none-linux-gnueabihf-"
+export PATH="$TOOLCHAIN/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export JOBS="${JOBS:-4}"
+ROOT="$PWD"
+OUT="$ROOT/out"
+mkdir -p "$OUT"
+"${CROSS_COMPILE}gcc" --version
+"${CROSS_COMPILE}gcc" -dumpmachine
+~~~
 
-使用普通用户运行。首次使用按 1 检测环境，按 2 确认安装缺失的 Ubuntu 依赖和 UUU，再按 3 获取源码。交叉编译器已安装且能编译链接时跳过安装。缺失时从 ~/arm-dev/ 查找 arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-linux-gnueabihf.tar.xz，也可输入可信的本地压缩包路径。已有异常的工具链目录不会被覆盖。
+### 3. Fetch pinned sources
 
-按 8 完整编译并检查镜像。按 9 单独校验 SHA-256、分区、文件系统、U-Boot、zImage 和 DTB 是否与 out/ 一致。若单独更新过内核或设备树，需要重新打包。按 10 查看 UUU 设备列表，11 经确认后仅下载到 RAM，12 编译 drivers/ 下的模块。13 更新补全数据库，14 编译应用。0 退出。设置 NO_COLOR=1 可关闭彩色输出。
+~~~bash
+make sources
+~~~
 
-也可以直接执行 `./mikudev.sh check`、`./mikudev.sh install`、`./mikudev.sh sources`、`./mikudev.sh img`、`./mikudev.sh verify`、`./mikudev.sh detect` 或 `./mikudev.sh usb`。
+[third_party/sources.mk](third_party/sources.mk) lists the URLs and commit IDs. The equivalent commands below are for an empty third_party source cache. **Skip this block if you already ran make sources.** The fetch helper exports source files without upstream Git history. Buildroot downloads its package archives during step 6.
 
-### 上游源码
+~~~bash
+bash scripts/fetch.sh linux_mainline https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git v7.2.9 5fce161649b4d779d1b76d9fcd52dc77779774b8
+bash scripts/fetch.sh uboot-mainline https://github.com/u-boot/u-boot.git v2026.10 5508406582f6f7120dce0c4b3059819a41788db2
+bash scripts/fetch.sh buildroot https://github.com/buildroot/buildroot.git 2026.02 52ee2f5644da5389634b2465f1dc31deb5a4807c
+bash scripts/fetch.sh wireless-regdb https://git.kernel.org/pub/scm/linux/kernel/git/sforshee/wireless-regdb.git HEAD 37dcea0e6e5effb4228fe385e906edba3cbee389
+(cd third_party/wireless-regdb && sha256sum -c ../../configs/regdb.sha256)
+~~~
+The kernel embeds regulatory.db and regulatory.db.p7s from the sibling wireless-regdb tree. The build does not require a separate imx-forge checkout.
 
-third_party/sources.mk 记录仓库、标签和提交哈希。scripts/fetch.sh 对缺失的源码按标签浅拉取、核对提交后导出。Linux 放在 third_party/linux_mainline，U-Boot 在 third_party/uboot-mainline，Buildroot 在 third_party/buildroot。已有目录不会自动升级。换版本时先备份相应源码和 out/ 构建目录，再移开旧目录并更新清单。板级改动请保存在 board/ 下。
+### 4. Build Linux, modules and the device tree
 
+~~~bash
+K="$ROOT/third_party/linux_mainline"
+mkdir -p "$OUT/linux"
+make -C "$K" O="$OUT/linux" KCONFIG_ALLCONFIG="$ROOT/configs/linux.config" alldefconfig
+make -C "$K" O="$OUT/linux" -j"$JOBS" zImage modules
+cp "$OUT/linux/arch/arm/boot/zImage" "$OUT/"
+cp board/dts/imx6ull-aes.dts* "$K/arch/arm/boot/dts/nxp/imx/"
+make -C "$K" O="$OUT/linux" -j"$JOBS" nxp/imx/imx6ull-aes.dtb
+cp "$OUT/linux/arch/arm/boot/dts/nxp/imx/imx6ull-aes.dtb" "$OUT/"
+~~~
 
-## 常用命令
+### 5. Apply the board patch and build U-Boot
 
-```sh
-make linux     # out/zImage 和内核模块
-make dts       # out/imx6ull-aes.dtb
-make img       # 含 U-Boot、内核、设备树、Buildroot 和模块的 out/mikudev.img
-make sources   # 只获取三份上游源码，已存在的跳过
-```
+~~~bash
+U="$ROOT/third_party/uboot-mainline"
+patchfile="$ROOT/board/uboot/uboot.patch"
+if ! patch -d "$U" -p1 -R -f --dry-run < "$patchfile" >/dev/null; then
+    patch -d "$U" -p1 -f < "$patchfile"
+fi
+make -C "$U" O="$OUT/uboot" mx6ull_aes_emmc_defconfig
+make -C "$U" O="$OUT/uboot" -j"$JOBS" all
+cp "$OUT/uboot/u-boot-dtb.imx" "$OUT/"
+cp board/usb/*.lst "$OUT/"
+~~~
 
-直接 make 等同于 make img。可加 JOBS=4 限制编译并发。单独执行 make dts 或 make linux 不会更新旧镜像。只改设备树时也可将新 DTB 替换到启动分区根目录，文件名保持不变。
+### 6. Build the root filesystem
 
-- board/dts/ 保存 Linux DTS 和 DTSI。编辑这里的 DTS，make dts 会覆盖源码树里的同名副本。
-- drivers/ 留给自己的代码。将生成的 hello.ko 传到运行对应内核的板子，执行 insmod、dmesg、rmmod。外部练习模块不自动装入镜像。
-- third_party/ 下的源码和 out/ 产物不入库。重新克隆后首次编译需联网下载源码及 Buildroot 软件包。当前机器已用本地源码和下载缓存构建。需要 Arm GNU 15.2.Rel1 安装于 /opt/arm-gnu-toolchain，前缀 arm-none-linux-gnueabihf-。
-- Ubuntu 主机依赖可用 `sudo apt install build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-dev python3-setuptools python3-pyelftools swig device-tree-compiler libgnutls28-dev rsync cpio unzip wget file patch gzip bzip2 xz-utils perl fakeroot kmod fdisk e2fsprogs` 安装。改 Buildroot 或 BusyBox 配置后，先将 out/buildroot 移到别处再重建。
+~~~bash
+B="$ROOT/third_party/buildroot"
+sed "s|@TOOLCHAIN@|$TOOLCHAIN|g" configs/buildroot.config > "$OUT/buildroot.defconfig"
+make -C "$B" O="$OUT/buildroot" BR2_DEFCONFIG="$OUT/buildroot.defconfig" defconfig
+make -C "$B" O="$OUT/buildroot" -j"$JOBS"
+test -s "$OUT/buildroot/images/rootfs.tar"
+~~~
 
-## 启动和下载
+### 7. Assemble and verify the image
 
-串口 115200 8N1。保留原 U-Boot 的手动启动方式。镜像采用 MBR，U-Boot 位于 1 KiB，两个 ext4 分区从 16 MiB、80 MiB 开始。主机名 mikudev，BusyBox 串口登录，默认 root 空密码，仅供隔离开发环境使用。
+~~~bash
+bash scripts/image.sh
+(cd out && sha256sum -c mikudev.img.sha256 && sfdisk -l mikudev.img)
+./mikudev.sh verify
+~~~
 
-1. 确认核心板 DDR 参数、启动拨码和供电与板级配置兼容。备份目标介质，用整盘写入工具以 DD 模式将 out/mikudev.img 写入备用 SD 卡。写入会覆盖分区表和数据。
-2. 从 SD 启动，在 U-Boot 中用 `mmc list` 和 `ext4ls mmc 0:1 /` 核对卡和文件。默认 `run sdbootaes` 使用 mmc 0 和 /dev/mmcblk0p2。成功后用 uname -r、cat /proc/device-tree/model 和 dmesg 核实。
-3. 如需 eMMC，先确认设备号 1 是 eMMC。切到 USB SDP 下载模式并连接 OTG。安装 NXP UUU 并将 USB 设备接入 WSL 后运行 `make usb`。也可在 Windows 复制 out 中的 u-boot-dtb.imx 和 imx6ull-aes-ums.lst 到同一目录，在该目录执行 `uuu.exe imx6ull-aes-ums.lst`。
-4. UUU 仅加载 U-Boot 到 RAM。若没有出现 USB 磁盘，检查串口，核对设备后可执行 `run emmcums`。不要接受系统格式化提示。确认目标磁盘和备份后再用 DD 模式写整盘镜像。弹出、断电、切回 eMMC 启动，执行 `run emmcbootaes`，默认根分区 /dev/mmcblk1p2。
+The [image script](scripts/image.sh) installs stripped kernel modules, extracts the Buildroot tarball under fakeroot and creates a 216 MiB MBR disk image. It writes only to a regular file. Verification checks the checksum, partition table, both ext4 filesystems, boot files and root init entry.
 
-## 百问网 PRO 适配顺序
+| Offset | Contents |
+| --- | --- |
+| 1 KiB | U-Boot |
+| 16 MiB | 64 MiB ext4 partition with zImage and imx6ull-aes.dtb |
+| 80 MiB | 128 MiB ext4 root filesystem |
 
-本机旧 BSP 参考文件为 ~/imx6/sdk/imx-linux4.9.88-master/arch/arm/boot/dts/100ask_imx6ull-14x14.dts。对照 D 盘资料中的 04_开发板原理图，先确认板号。沿用新内核 imx6ull.dtsi 和当前板级文件结构，按新版绑定迁移接线。旧版整份 DTS 不宜直接覆盖。
+## Everyday builds
 
-先查 U-Boot DDR 初始化和串口，再查 Linux 的 UART1、USDHC1 卡检测与供电、USDHC2 八位 eMMC、引脚冲突。当前保留 USDHC1 的 no-1-8-v。暂时关闭未确认的外设，之后逐个启用。旧 BSP 的第一路 PHY 地址为 0，AES 为 2，复位脚也要核对。修改 Linux DTS 无法修复 U-Boot 早期 DDR 初始化。
+~~~bash
+make sources
+make linux JOBS=4
+make dts
+make uboot
+make rootfs
+make img
+./mikudev.sh verify
+~~~
 
-## 许可证
+Plain `make` builds the entire image. Running a component target alone leaves an existing image unchanged. After editing the DTS, you can replace just the DTB at the root of the boot partition. Keep its filename. When changing toolchains, moving the checkout or switching upstream revisions, move the previous out directory aside and rebuild. For Buildroot or BusyBox configuration changes, start with a fresh out/buildroot directory.
 
-mikudev 的原创部分采用 [MIT 许可证](LICENSE)。来自 imx-forge 的内容保留[上游许可证](LICENSE.imx-forge)，另有许可声明的文件遵循各自的许可条款。
+## Where to write code
 
-## 来源
+| Task | Edit | Output |
+| --- | --- | --- |
+| Kernel module | drivers/01_hello/hello.c and its Makefile | drivers/01_hello/hello.ko |
+| User-space test | apps/01_hello/main.c | out/apps/01_hello |
+| Linux device tree | board/dts/imx6ull-aes.dts and .dtsi | out/imx6ull-aes.dtb |
+| System settings | configs/ | out/mikudev.img |
+| Bootloader and USB | board/uboot/ and board/usb/ | out/u-boot-dtb.imx and the UUU list |
 
-基于 https://github.com/Awesome-Embedded-Learning-Studio/imx-forge 提交 6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd，保留 LICENSE.imx-forge 和各文件许可。Linux 7.2.9、U-Boot 2026.10、Buildroot 2026.02 的提交固定在 third_party/sources.mk。精简根文件系统使用 BusyBox 和 devtmpfs，未额外打包原项目音频工具、无线和 SDMA 固件。
+Use one directory per exercise. A single-file module named hello.c needs `obj-m := hello.o` in its Makefile. Application builds link all C files in the selected directory. Exercise binaries are separate from the system image.
+
+~~~bash
+make module DRIVER=drivers/01_hello
+make app APP=apps/01_hello
+make clangd
+code .
+~~~
+
+In VS Code, open the Linux checkout through WSL and install the recommended clangd extension on the WSL side. The workspace disables duplicate C/C++ IntelliSense. Run `make clangd` after adding source files. Module builds automatically refresh compile_commands.json using Kbuild commands. New drivers use provisional kernel flags until compiled. Restart the clangd language server if needed.
+
+After implementing your module, copy the .ko and application to the board running the matching kernel. Run on the board as root:
+
+~~~bash
+uname -r
+cat /proc/device-tree/model
+insmod ./hello.ko
+dmesg | tail
+./01_hello
+rmmod hello
+~~~
+
+## Boot and USB download
+
+Use a 115200 8N1 serial console. The default U-Boot waits for commands. The development image allows root login with an empty password. Keep it on an isolated development network.
+Back up the target first. Write out/mikudev.img to a spare SD card with a raw disk image writer. This overwrites the selected disk's partition table and data. Select SD boot and check the device mapping in U-Boot before starting Linux.
+
+~~~text
+mmc list
+ext4ls mmc 0:1 /
+run sdbootaes
+~~~
+
+The SD command expects /dev/mmcblk0p2. For eMMC, confirm that MMC 1 is the intended device. Connect USB OTG in SDP mode and attach the USB device to WSL. Run on the host:
+
+~~~bash
+./mikudev.sh detect
+./mikudev.sh usb
+~~~
+
+The direct alternative is `make usb`. On Windows, put u-boot-dtb.imx and imx6ull-aes-ums.lst in the same folder and run `uuu.exe imx6ull-aes-ums.lst` there.
+
+UUU loads U-Boot into RAM. If the mass storage device does not appear, check the serial console and run `run emmcums` after verifying the device number. Decline host formatting prompts. Use raw mode only after verifying the disk and backup. Eject safely, power off, select eMMC boot and run `run emmcbootaes`. The expected root partition is /dev/mmcblk1p2.
+
+### Porting to the 100ask PRO
+
+Compare the schematic with the vendor BSP's 100ask_imx6ull-14x14.dts. Keep the current kernel's SoC includes and port the board wiring using current bindings. Check U-Boot DDR initialization and UART first, then UART1, USDHC1 card detection and power, USDHC2 eight-bit eMMC and pin conflicts. The current USDHC1 node retains no-1-8-v. The first Ethernet PHY address is 0 in the older vendor tree and 2 in the AES tree. Check reset pins before enabling Ethernet.
+
+## Origin and licensing
+
+Based on [imx-forge at 6bddf1a](https://github.com/Awesome-Embedded-Learning-Studio/imx-forge/tree/6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd). Original MikuDev work uses the [MIT license](LICENSE). See the [upstream MIT notice](LICENSE.imx-forge) and individual file headers for third-party terms. Upstream components retain their own licenses.

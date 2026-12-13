@@ -1,7 +1,8 @@
 # mikudev — i.MX6ULL
 export ARCH := arm
-export CROSS_COMPILE := /opt/arm-gnu-toolchain/bin/arm-none-linux-gnueabihf-
-export PATH := /opt/arm-gnu-toolchain/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+TOOLCHAIN ?= /opt/arm-gnu-toolchain
+export CROSS_COMPILE := $(TOOLCHAIN)/bin/arm-none-linux-gnueabihf-
+export PATH := $(TOOLCHAIN)/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 JOBS ?= 12
 OUT := $(CURDIR)/out
 K := $(MAKE) -C third_party/linux_mainline O=$(OUT)/linux
@@ -18,7 +19,7 @@ out/linux/.config: configs/linux.config | third_party/linux_mainline/Makefile
 	mkdir -p out/linux
 	$(K) KCONFIG_ALLCONFIG=$(CURDIR)/$< alldefconfig
 
-linux: out/linux/.config
+linux: out/linux/.config regdb
 	$(K) -j$(JOBS) zImage modules
 	cp out/linux/arch/arm/boot/zImage out/
 
@@ -37,7 +38,9 @@ uboot: out/uboot/.config
 	cp board/usb/*.lst out/
 
 out/buildroot/.config: configs/buildroot.config | third_party/buildroot/Makefile
-	$(B) BR2_DEFCONFIG=$(CURDIR)/$< defconfig
+	mkdir -p out
+	sed 's|@TOOLCHAIN@|$(TOOLCHAIN)|g' $< > out/buildroot.defconfig
+	$(B) BR2_DEFCONFIG=$(OUT)/buildroot.defconfig defconfig
 
 rootfs: out/buildroot/.config
 	$(B) -j$(JOBS)

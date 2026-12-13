@@ -13,3 +13,4 @@ Module.symvers
 /out-backup/
 /.cache/
 /compile_commands.json
+/arm-gnu-toolchain-*.tar.xz

@@ -2,8 +2,7 @@
     "C_Cpp.intelliSenseEngine": "disabled",
     "clangd.arguments": [
         "--background-index",
-        "--header-insertion=never",
-        "--query-driver=/opt/arm-gnu-toolchain/bin/arm-none-linux-gnueabihf-gcc"
+        "--header-insertion=never"
     ],
     "files.associations": { "*.h": "c", "*.dtsi": "dts" },
     "files.exclude": { "out-backup": true, "out-before-migration": true, ".cache": true },
