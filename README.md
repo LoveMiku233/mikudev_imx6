@@ -33,6 +33,10 @@ make sources   # 只获取三份上游源码，已存在的跳过
 
 先查 U-Boot DDR 初始化和串口，再查 Linux 的 UART1、USDHC1 卡检测与供电、USDHC2 八位 eMMC、引脚冲突。当前保留 USDHC1 的 no-1-8-v。暂时关闭未确认的外设，之后逐个启用。旧 BSP 的第一路 PHY 地址为 0，AES 为 2，复位脚也要核对。修改 Linux DTS 无法修复 U-Boot 早期 DDR 初始化。
 
+## 许可证
+
+mikudev 的原创部分采用 [MIT 许可证](LICENSE)。来自 imx-forge 的内容保留[上游许可证](LICENSE.imx-forge)，另有许可声明的文件遵循各自的许可条款。
+
 ## 来源
 
 基于 https://github.com/Awesome-Embedded-Learning-Studio/imx-forge 提交 6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd，保留 LICENSE.imx-forge 和各文件许可。Linux 7.2.9、U-Boot 2026.10、Buildroot 2026.02 的提交固定在 Makefile。精简根文件系统使用 BusyBox 和 devtmpfs，未额外打包原项目音频工具、无线和 SDMA 固件。
