@@ -212,4 +212,8 @@ Compare the schematic with the vendor BSP's 100ask_imx6ull-14x14.dts. Keep the c
 
 ## Origin and licensing
 
-Based on [imx-forge at 6bddf1a](https://github.com/Awesome-Embedded-Learning-Studio/imx-forge/tree/6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd). Original MikuDev work uses the [MIT license](LICENSE). See the [upstream MIT notice](LICENSE.imx-forge) and individual file headers for third-party terms. Upstream components retain their own licenses.
+Based on [imx-forge at 6bddf1a](https://github.com/Awesome-Embedded-Learning-Studio/imx-forge/tree/6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd).
+
+Original MikuDev code defaults to [MIT](LICENSE). The example kernel module offers a choice of [GPLv2](LICENSES/GPL-2.0.txt) or MIT. The board files and U-Boot patch retain their own license terms.
+
+See [Licensing and third-party notices](THIRD_PARTY_NOTICES.md) for file-level details and the [imx-forge copyright notice](LICENSE.imx-forge).

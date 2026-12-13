@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
 #include <linux/init.h>
 #include <linux/module.h>
 

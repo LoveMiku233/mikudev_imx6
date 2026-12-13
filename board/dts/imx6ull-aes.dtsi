@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 //
 // Copyright (C) 2015 Freescale Semiconductor, Inc.
+// Modified by MikuDev on 2026-12-13: disable 1.8 V signaling on USDHC1.
 
 #include <dt-bindings/media/video-interfaces.h>
 
