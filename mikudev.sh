@@ -49,14 +49,18 @@ check_env() {
         echo "$red[缺失或异常]$reset $cc"
         rc=1
     fi
-    for part in linux_mainline uboot-mainline buildroot; do
-        if [[ -s third_party/$part/Makefile ]]; then
-            echo "$green[已就绪]$reset third_party/$part"
+    local expected current
+    for part in linux_mainline uboot-mainline buildroot wireless-regdb; do
+        expected=$(git rev-parse ":third_party/$part") || return 1
+        if [[ ! -e third_party/$part/.git ]]; then
+            echo "$yellow[待初始化]$reset $part，请执行 make sources"
+        elif current=$(git -C "third_party/$part" rev-parse HEAD) && [[ $expected == "$current" ]]; then
+            echo "$green[已就绪]$reset third_party/$part @ ${current:0:8}"
         else
-            echo "$yellow[待下载]$reset $part，执行 make sources"
+            echo "$yellow[版本不匹配]$reset $part，请检查本地改动后执行 make sources"
+            rc=1
         fi
     done
-    [[ -f third_party/wireless-regdb/regulatory.db ]] || echo "$yellow[待下载]${reset} wireless-regdb，执行 make sources"
     for part in libelf-dev python3-dev; do
         dpkg-query -W -f='${Status}' "$part" 2>/dev/null | grep -q "ok installed" || echo "$yellow[可选]$reset $part（当前配置可跳过）"
     done
@@ -195,7 +199,7 @@ while true; do
   ──────────────────────────────────────────────
   ${cyan}环境与源码${reset}
    1  环境检测              2  安装依赖与工具链
-   3  获取上游源码
+   3  同步 Git 子模块
   ${green}系统构建${reset}
    4  Linux 内核与模块      5  设备树 DTB
    6  U-Boot                7  Buildroot

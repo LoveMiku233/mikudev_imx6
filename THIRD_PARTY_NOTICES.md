@@ -25,8 +25,8 @@ specific file. The DTS and its included DTSI have separate terms.
 
 ## Separately downloaded components
 
-[Source pins](third_party/sources.mk) identify the Linux, U-Boot, Buildroot
-and wireless-regdb revisions. After fetching, see Linux COPYING and LICENSES/,
+The [Git submodules](.gitmodules) use the Linux, U-Boot, Buildroot
+and wireless-regdb revisions recorded in the parent repository. After fetching, see Linux COPYING and LICENSES/,
 U-Boot Licenses/README, Buildroot COPYING and wireless-regdb LICENSE in
 their respective source directories. Buildroot packages, including BusyBox,
 carry their own license notices.

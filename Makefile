@@ -1,21 +1,36 @@
 # mikudev — i.MX6ULL
 export ARCH := arm
+# Keep the kernel release stable even when shallow clones omit version tags.
+export LOCALVERSION :=
 TOOLCHAIN ?= /opt/arm-gnu-toolchain
 export CROSS_COMPILE := $(TOOLCHAIN)/bin/arm-none-linux-gnueabihf-
 export PATH := $(TOOLCHAIN)/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 JOBS ?= 12
 OUT := $(CURDIR)/out
 K := $(MAKE) -C third_party/linux_mainline O=$(OUT)/linux
-U := $(MAKE) -C third_party/uboot-mainline O=$(OUT)/uboot
+U := $(MAKE) -C out/uboot-source O=$(OUT)/uboot
 B := $(MAKE) -C third_party/buildroot O=$(OUT)/buildroot
-DT := nxp/imx/imx6ull-aes.dtb
+export BR2_DL_DIR := $(OUT)/dl
 .DEFAULT_GOAL := img
 .NOTPARALLEL:
 .PHONY: sources linux dts uboot rootfs img usb module
 
-include third_party/sources.mk
+SUBMODULES := linux_mainline uboot-mainline buildroot wireless-regdb
+SUBMODULE_GIT := $(addprefix third_party/,$(addsuffix /.git,$(SUBMODULES)))
 
-out/linux/.config: configs/linux.config | third_party/linux_mainline/Makefile
+.PHONY: regdb
+sources:
+	git submodule sync --recursive
+	git submodule update --init --recursive --depth 1
+	cd third_party/wireless-regdb && sha256sum -c ../../configs/regdb.sha256
+
+$(SUBMODULE_GIT):
+	git submodule update --init --depth 1 -- $(@D)
+
+regdb: third_party/wireless-regdb/.git
+	cd third_party/wireless-regdb && sha256sum -c ../../configs/regdb.sha256
+
+out/linux/.config: configs/linux.config | third_party/linux_mainline/.git
 	mkdir -p out/linux
 	$(K) KCONFIG_ALLCONFIG=$(CURDIR)/$< alldefconfig
 
@@ -24,12 +39,14 @@ linux: out/linux/.config regdb
 	cp out/linux/arch/arm/boot/zImage out/
 
 dts: out/linux/.config
-	cp board/dts/imx6ull-aes.dts* third_party/linux_mainline/arch/arm/boot/dts/nxp/imx/
-	$(K) -j$(JOBS) $(DT)
-	cp out/linux/arch/arm/boot/dts/$(DT) out/
+	$(K) -j$(JOBS) dtbs_prepare
+	bash scripts/dts.sh
 
-out/uboot/.config: board/uboot/uboot.patch | third_party/uboot-mainline/Makefile
-	cd third_party/uboot-mainline && (patch -p1 -R -f --dry-run < ../../$< >/dev/null || patch -p1 -f < ../../$<)
+.PHONY: prepare-uboot
+prepare-uboot: third_party/uboot-mainline/.git
+	bash scripts/prepare-uboot.sh
+
+out/uboot/.config: board/uboot/uboot.patch | prepare-uboot
 	$(U) mx6ull_aes_emmc_defconfig
 
 uboot: out/uboot/.config
@@ -37,7 +54,7 @@ uboot: out/uboot/.config
 	cp out/uboot/u-boot-dtb.imx out/
 	cp board/usb/*.lst out/
 
-out/buildroot/.config: configs/buildroot.config | third_party/buildroot/Makefile
+out/buildroot/.config: configs/buildroot.config | third_party/buildroot/.git
 	mkdir -p out
 	sed 's|@TOOLCHAIN@|$(TOOLCHAIN)|g' $< > out/buildroot.defconfig
 	$(B) BR2_DEFCONFIG=$(OUT)/buildroot.defconfig defconfig

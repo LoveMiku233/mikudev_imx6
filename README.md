@@ -4,6 +4,17 @@ Build a Linux system for i.MX6ULL and develop kernel modules and user-space test
 
 **Board status:** The starting point is the imx-forge Alpha / AES board. The image has passed host-side checks. Boot on the 100ask i.MX6ULL PRO remains unverified. Check the board revision and DDR settings before trying a spare SD card. Keep the original eMMC intact.
 
+## Clone the project
+
+~~~bash
+git clone --recurse-submodules --shallow-submodules https://github.com/LoveMiku233/mikudev_imx6.git
+cd mikudev_imx6
+~~~
+
+For an existing Git clone, run `make sources` after pulling changes. GitHub source ZIP archives omit submodule contents. Use Git to clone the project.
+
+**Migrating from the old source cache:** If third_party already contains exported source trees without .git files, move those four directories to a backup outside the checkout before updating submodules. Preserve local edits and rebuild with a fresh out directory. Do not move initialized submodules.
+
 ## Quick start
 
 Run these commands in Bash from the repository root on x86-64 Ubuntu 22.04 or WSL 2. Use the Linux filesystem and a checkout path without spaces. Run builds as a regular user.
@@ -58,6 +69,7 @@ if [ ! -d "$TOOLCHAIN" ]; then
     sudo tar -xJf "$archive" --strip-components=1 --no-same-owner -C "$TOOLCHAIN"
 fi
 export ARCH=arm
+export LOCALVERSION=""
 export CROSS_COMPILE="$TOOLCHAIN/bin/arm-none-linux-gnueabihf-"
 export PATH="$TOOLCHAIN/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export JOBS="${JOBS:-4}"
@@ -68,22 +80,22 @@ mkdir -p "$OUT"
 "${CROSS_COMPILE}gcc" -dumpmachine
 ~~~
 
-### 3. Fetch pinned sources
+### 3. Initialize the pinned Git submodules
 
 ~~~bash
 make sources
 ~~~
 
-[third_party/sources.mk](third_party/sources.mk) lists the URLs and commit IDs. The equivalent commands below are for an empty third_party source cache. **Skip this block if you already ran make sources.** The fetch helper exports source files without upstream Git history. Buildroot downloads its package archives during step 6.
+The parent repository records four exact commits under [third_party](third_party). [.gitmodules](.gitmodules) maps each path to an upstream repository. The equivalent Git commands are:
 
 ~~~bash
-bash scripts/fetch.sh linux_mainline https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git v7.2.9 5fce161649b4d779d1b76d9fcd52dc77779774b8
-bash scripts/fetch.sh uboot-mainline https://github.com/u-boot/u-boot.git v2026.10 5508406582f6f7120dce0c4b3059819a41788db2
-bash scripts/fetch.sh buildroot https://github.com/buildroot/buildroot.git 2026.02 52ee2f5644da5389634b2465f1dc31deb5a4807c
-bash scripts/fetch.sh wireless-regdb https://git.kernel.org/pub/scm/linux/kernel/git/sforshee/wireless-regdb.git HEAD 37dcea0e6e5effb4228fe385e906edba3cbee389
+git submodule sync --recursive
+git submodule update --init --recursive --depth 1
+git submodule status
 (cd third_party/wireless-regdb && sha256sum -c ../../configs/regdb.sha256)
 ~~~
-The kernel embeds regulatory.db and regulatory.db.p7s from the sibling wireless-regdb tree. The build does not require a separate imx-forge checkout.
+
+Use the recorded revisions for reproducible builds. Keep board edits in board/ and system settings in configs/. The kernel embeds regulatory.db and regulatory.db.p7s from the sibling wireless-regdb checkout. Buildroot downloads packages into out/dl during step 6.
 
 ### 4. Build Linux, modules and the device tree
 
@@ -93,28 +105,29 @@ mkdir -p "$OUT/linux"
 make -C "$K" O="$OUT/linux" KCONFIG_ALLCONFIG="$ROOT/configs/linux.config" alldefconfig
 make -C "$K" O="$OUT/linux" -j"$JOBS" zImage modules
 cp "$OUT/linux/arch/arm/boot/zImage" "$OUT/"
-cp board/dts/imx6ull-aes.dts* "$K/arch/arm/boot/dts/nxp/imx/"
-make -C "$K" O="$OUT/linux" -j"$JOBS" nxp/imx/imx6ull-aes.dtb
-cp "$OUT/linux/arch/arm/boot/dts/nxp/imx/imx6ull-aes.dtb" "$OUT/"
+make -C "$K" O="$OUT/linux" -j"$JOBS" dtbs_prepare
+bash scripts/dts.sh
 ~~~
+
+The [DTS helper](scripts/dts.sh) preprocesses board/dts directly and runs the kernel-built device tree compiler. It leaves the Linux checkout unchanged.
 
 ### 5. Apply the board patch and build U-Boot
 
 ~~~bash
-U="$ROOT/third_party/uboot-mainline"
-patchfile="$ROOT/board/uboot/uboot.patch"
-if ! patch -d "$U" -p1 -R -f --dry-run < "$patchfile" >/dev/null; then
-    patch -d "$U" -p1 -f < "$patchfile"
-fi
+bash scripts/prepare-uboot.sh
+U="$OUT/uboot-source"
 make -C "$U" O="$OUT/uboot" mx6ull_aes_emmc_defconfig
 make -C "$U" O="$OUT/uboot" -j"$JOBS" all
 cp "$OUT/uboot/u-boot-dtb.imx" "$OUT/"
 cp board/usb/*.lst "$OUT/"
 ~~~
 
+The [U-Boot helper](scripts/prepare-uboot.sh) exports the checked-out commit to out/uboot-src, applies board/uboot/uboot.patch there, and points out/uboot-source to the prepared tree. Its cache key includes the commit and patch content.
+
 ### 6. Build the root filesystem
 
 ~~~bash
+export BR2_DL_DIR="$OUT/dl"
 B="$ROOT/third_party/buildroot"
 sed "s|@TOOLCHAIN@|$TOOLCHAIN|g" configs/buildroot.config > "$OUT/buildroot.defconfig"
 make -C "$B" O="$OUT/buildroot" BR2_DEFCONFIG="$OUT/buildroot.defconfig" defconfig
