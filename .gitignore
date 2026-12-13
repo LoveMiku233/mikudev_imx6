@@ -1,4 +1,6 @@
-/src/
+/third_party/*
+!/third_party/sources.mk
+/out-before-migration/
 /out/
 *.o
 *.ko

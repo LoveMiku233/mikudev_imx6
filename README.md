@@ -2,6 +2,24 @@
 
 在 Ubuntu-22 的 ~/imx6ull_yk 下执行。当前基线为 imx-forge 的 Alpha / AES 板，尚未验证百问网 PRO 实板。先用备用 SD 卡试启动，保留原 eMMC。
 
+## 交互菜单
+
+```sh
+cd ~/imx6ull_yk
+./mikudev.sh
+```
+
+使用普通用户运行。首次使用按 1 检测环境，按 2 确认安装缺失的 Ubuntu 依赖和 UUU，再按 3 获取源码。交叉编译器已安装且能编译链接时跳过安装。缺失时从 ~/arm-dev/ 查找 arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-linux-gnueabihf.tar.xz，也可输入可信的本地压缩包路径。已有异常的工具链目录不会被覆盖。
+
+按 8 完整编译并检查镜像。按 9 单独校验 SHA-256、分区、文件系统、U-Boot、zImage 和 DTB 是否与 out/ 一致。若单独更新过内核或设备树，需要重新打包。按 10 查看 UUU 设备列表，11 经确认后仅下载到 RAM，12 编译 drivers/ 下的模块。0 退出。
+
+也可以直接执行 `./mikudev.sh check`、`./mikudev.sh install`、`./mikudev.sh sources`、`./mikudev.sh img`、`./mikudev.sh verify`、`./mikudev.sh detect` 或 `./mikudev.sh usb`。
+
+### 上游源码
+
+third_party/sources.mk 记录仓库、标签和提交哈希。fetch.sh 对缺失的源码按标签浅拉取、核对提交后导出。Linux 放在 third_party/linux_mainline，U-Boot 在 third_party/uboot-mainline，Buildroot 在 third_party/buildroot。已有目录不会自动升级。换版本时先备份相应源码和 out/ 构建目录，再移开旧目录并更新清单。板级改动请保存在 board/ 下。
+
+
 ## 常用命令
 
 ```sh
@@ -15,7 +33,7 @@ make sources   # 只获取三份上游源码，已存在的跳过
 
 - board/ 保存 Linux DTS、DTSI、精简内核配置、U-Boot 补丁和根文件系统配置。编辑这里的 DTS，make dts 会覆盖源码树里的同名副本。
 - drivers/ 留给自己的代码。例如在 drivers/01_hello/ 放 hello.c 和写有 `obj-m := hello.o` 的 Makefile，然后运行 `make module DRIVER=drivers/01_hello`。将生成的 hello.ko 传到运行对应内核的板子，执行 insmod、dmesg、rmmod。外部练习模块不自动装入镜像。
-- src/ 和 out/ 不入库。重新克隆后首次编译需联网下载源码及 Buildroot 软件包。当前机器已用本地源码和下载缓存构建。需要 Arm GNU 15.2.Rel1 安装于 /opt/arm-gnu-toolchain，前缀 arm-none-linux-gnueabihf-。
+- third_party/ 下的源码和 out/ 产物不入库。重新克隆后首次编译需联网下载源码及 Buildroot 软件包。当前机器已用本地源码和下载缓存构建。需要 Arm GNU 15.2.Rel1 安装于 /opt/arm-gnu-toolchain，前缀 arm-none-linux-gnueabihf-。
 - Ubuntu 主机依赖可用 `sudo apt install build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-dev python3-setuptools python3-pyelftools swig device-tree-compiler libgnutls28-dev rsync cpio unzip wget file patch gzip bzip2 xz-utils perl fakeroot kmod fdisk e2fsprogs` 安装。改 Buildroot 或 BusyBox 配置后，先将 out/buildroot 移到别处再重建。
 
 ## 启动和下载
@@ -39,4 +57,4 @@ mikudev 的原创部分采用 [MIT 许可证](LICENSE)。来自 imx-forge 的内
 
 ## 来源
 
-基于 https://github.com/Awesome-Embedded-Learning-Studio/imx-forge 提交 6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd，保留 LICENSE.imx-forge 和各文件许可。Linux 7.2.9、U-Boot 2026.10、Buildroot 2026.02 的提交固定在 Makefile。精简根文件系统使用 BusyBox 和 devtmpfs，未额外打包原项目音频工具、无线和 SDMA 固件。
+基于 https://github.com/Awesome-Embedded-Learning-Studio/imx-forge 提交 6bddf1a17ecc8c6be542fdc0f61a1cc8274d90bd，保留 LICENSE.imx-forge 和各文件许可。Linux 7.2.9、U-Boot 2026.10、Buildroot 2026.02 的提交固定在 third_party/sources.mk。精简根文件系统使用 BusyBox 和 devtmpfs，未额外打包原项目音频工具、无线和 SDMA 固件。

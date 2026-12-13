@@ -7,7 +7,7 @@ mkdir "$tmp/boot" "$tmp/root"
 cp out/zImage out/imx6ull-aes.dtb "$tmp/boot/"
 test "$(stat -c %s out/u-boot-dtb.imx)" -le $((16*1024*1024-1024))
 mkfs.ext4 -q -F -L BOOT -O ^64bit,^metadata_csum -d "$tmp/boot" "$tmp/boot.ext4" 64M
-make -s -C src/linux O="$PWD/out/linux" INSTALL_MOD_PATH="$tmp/mod" INSTALL_MOD_STRIP=1 modules_install
+make -s -C third_party/linux_mainline O="$PWD/out/linux" INSTALL_MOD_PATH="$tmp/mod" INSTALL_MOD_STRIP=1 modules_install
 # Preserve ownership and modes from Buildroot, including the serial login files.
 fakeroot -- bash -e -s "$tmp" <<'ROOT'
 t=$1
